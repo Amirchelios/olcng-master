@@ -1,0 +1,84 @@
+package xyz.zarazaex.olc.ui
+
+import android.os.Bundle
+import android.util.Log
+import android.widget.TextView
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import androidx.lifecycle.lifecycleScope
+import xyz.zarazaex.olc.AppConfig
+import xyz.zarazaex.olc.BuildConfig
+import xyz.zarazaex.olc.R
+import xyz.zarazaex.olc.databinding.ActivityCheckUpdateBinding
+import xyz.zarazaex.olc.dto.CheckUpdateResult
+import xyz.zarazaex.olc.extension.toast
+import xyz.zarazaex.olc.extension.toastError
+import xyz.zarazaex.olc.extension.toastSuccess
+import xyz.zarazaex.olc.handler.UpdateCheckerManager
+import xyz.zarazaex.olc.handler.V2RayNativeManager
+import xyz.zarazaex.olc.util.MarkdownUtil
+import xyz.zarazaex.olc.util.Utils
+import kotlinx.coroutines.launch
+
+class CheckUpdateActivity : BaseActivity() {
+
+    private val binding by lazy { ActivityCheckUpdateBinding.inflate(layoutInflater) }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentViewWithToolbar(binding.root, showHomeAsUp = true, title = getString(R.string.update_check_for_update))
+
+        binding.layoutCheckUpdate.setOnClickListener {
+            checkForUpdates()
+        }
+
+        // Hide the pre-release toggle - we always check releases
+        binding.checkPreRelease.visibility = android.view.View.GONE
+
+        "v${BuildConfig.VERSION_NAME} (${V2RayNativeManager.getLibVersion()})".also {
+            binding.tvVersion.text = it
+        }
+
+        checkForUpdates()
+    }
+
+    private fun checkForUpdates() {
+        toast(R.string.update_checking_for_update)
+        showLoading()
+
+        lifecycleScope.launch {
+            try {
+                val result = UpdateCheckerManager.checkForUpdate(false)
+                if (result.hasUpdate) {
+                    showUpdateDialog(result)
+                } else {
+                    toastSuccess(R.string.update_already_latest_version)
+                }
+            } catch (e: Exception) {
+                Log.e(AppConfig.TAG, "Failed to check for updates: ${e.message}")
+                toastError(e.message ?: getString(R.string.toast_failure))
+            }
+            finally {
+                hideLoading()
+            }
+        }
+    }
+
+    private fun showUpdateDialog(result: CheckUpdateResult) {
+        val message = result.releaseNotes?.let { MarkdownUtil.parseBasic(it) } ?: ""
+        val titleStr = getString(R.string.update_new_version_found, result.latestVersion)
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle(titleStr)
+            .setMessage(message)
+            .setPositiveButton(R.string.update_now) { _, _ ->
+                result.downloadUrl?.let {
+                    Utils.openUri(this, it)
+                }
+            }
+            .create()
+        dialog.show()
+        val titleView = layoutInflater.inflate(R.layout.dialog_title_with_close, null)
+        titleView.findViewById<TextView>(R.id.dialog_title_text).text = titleStr
+        titleView.findViewById<android.widget.ImageButton>(R.id.dialog_close_btn).setOnClickListener { dialog.dismiss() }
+        dialog.setCustomTitle(titleView)
+    }
+}
